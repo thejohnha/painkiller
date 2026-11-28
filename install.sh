@@ -1041,6 +1041,13 @@ c_phone_bridge() {
   <key>Umask</key><integer>63</integer>
   <key>StandardErrorPath</key><string>$HOME/Library/Logs/knowledge-worker-stack/claude_chief_of_staff_phone_bridge.log</string>
 </dict></plist>"
+  # the permission-dialog alarm: posts through the bridge, so it comes only with it
+  put phone-bridge "$REPO/comms/chief-permission-wait-alarm.py" "$HOME/.claude/hooks/chief-permission-wait-alarm.py" 644
+  rec phone-bridge state "$HOME/.claude/state/state_chief_permission_alarm.log"
+  rec phone-bridge state "$HOME/.claude/state/state_chief_permission_alarm.json"
+  settings phone-bridge add <<EOF
+hook${T}Notification${T}permission_prompt${T}python3 "\$HOME/.claude/hooks/chief-permission-wait-alarm.py"${T}5
+EOF
 }
 
 c_update_restart() {

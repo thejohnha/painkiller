@@ -7,7 +7,7 @@ Three pieces that work together on one Mac running Claude Code sessions in [herd
 | Comms manager (`ai_comms_manager.py`) | A session says "wake me when X happens, or at 9 a.m., until this date" and can then stop. A job runs every minute, checks every such request, and when one fires it resumes the session and hands it the news. Requests outlive the session that made them. |
 | Chief of staff | One long-lived Claude Code session that watches the others: what each is waiting on you for, one decision at a time, and an hourly pass that prods stalled sessions. Its standing instructions are [`chief-of-staff.md`](chief-of-staff.md). |
 | [Priorities list](#priorities-list) (`priorities.py`) | The chief of staff's one ranked list of what needs you: every live session and every outside deadline. The chief keeps it, raises things in its order, and sends a morning and an evening note from it. Type `priorities.py` to see it; one key re-ranks a row. |
-| Phone bridge | Text the chief of staff from the Mattermost app; its answer comes back in the same chat. Needs [Mattermost on your Mac](mattermost/). |
+| Phone bridge | Text the chief of staff from the Mattermost app; its answer comes back in the same chat. Your phone also hears when the chief has sat on a permission dialog for a minute. Needs [Mattermost on your Mac](mattermost/). |
 | [Email, texts and the comms router](email-texts-and-router.md) | Optional: watch Gmail, Outlook and iMessage/SMS, and have one router read every new message and tell the chief of staff about asks no session owns and every deadline. |
 
 Alerts (a held message, a check failing) go to Mattermost when it is set up, else to a macOS notification.
@@ -216,6 +216,24 @@ plutil -lint local.knowledge-worker-stack.claude-chief-of-staff-phone-bridge.pli
 - To remove a thread, reply just `rm` inside it: the bridge deletes it, forgets its topic, and passes nothing from it to the chief. A thread the bot opened goes whole, your replies too; under your own first post only the bot's posts go. `--remove KEY` does the same from the Mac. A top-level `rm` reaches the chief as ordinary text.
 - Images: `--post --image shot.png` (repeat for up to 10, with or without `--topic`) posts screenshots under the stdin text as their caption. What you send the bot, an image alone included, is downloaded into `$TMPDIR` and the chief is told where.
 
+### Permission-dialog alarm
+A permission dialog stops the chief, and every session waiting on it, until someone answers at the Mac. `chief-permission-wait-alarm.py` tells your phone when the chief has sat on one for a minute: `chief waiting: <tool> <path or command>, reason <the dialog's own text>`, in the topic `permission`, once per dialog. It approves and presses nothing. `install.sh --only phone-bridge` installs it with the bridge; by hand:
+```bash
+cp chief-permission-wait-alarm.py ~/.claude/hooks/
+```
+and merge into `~/.claude/settings.json`:
+```json
+{ "hooks": { "Notification": [
+  { "matcher": "permission_prompt", "hooks": [ { "type": "command", "command": "python3 \"$HOME/.claude/hooks/chief-permission-wait-alarm.py\"", "timeout": 5 } ] }
+] } }
+```
+- Claude Code sends `permission_prompt` only when a dialog is drawn. The hook starts a detached 60-second timer and returns at once; the timer posts only if herdr still shows the chief's pane (`HERDR_PANE_ID`) holding the same session as `blocked`, so a dialog answered inside the minute stays quiet.
+- The reason is read off the screen (no hook is given it), without the title, the path line or the diff. herdr unreadable: it still posts, off the transcript's newest tool call with no result, and says the dialog is not confirmed.
+- Only the chief, found by `claude_chief_of_staff_find.py`; every other session pays that lookup per dialog. No setting. Log: `~/.claude/state/state_chief_permission_alarm.log`; dialogs already sent: `state_chief_permission_alarm.json` beside it (a failed post is not marked sent).
+- Remove it: take the `Notification` entry out of `~/.claude/settings.json`, then `rm -f ~/.claude/hooks/chief-permission-wait-alarm.py ~/.claude/state/state_chief_permission_alarm.*`. `install.sh --uninstall --only phone-bridge` does both, with the bridge.
+- Known limits: the bridge's at-the-Mac hold applies, so while you are at the Mac the alert is held, not sent, and that dialog does not post again. Outside herdr (no `HERDR_PANE_ID`) it cannot check the screen, so a dialog you answer after a tool call that runs past a minute can still post. `claude -p` draws no dialog, so a headless chief never triggers it.
+- Tested on macOS 26 with Apple's python3, against a throwaway home folder, a stand-in herdr and a stand-in post command: a chief dialog still blocked after the wait posts the tool, path and reason without the diff, title or path line; an answered dialog, a pane now holding another session, another session's dialog and a non-permission notification stay quiet; one post per dialog, a new dialog posts again; herdr unreadable posts and says so; a failed post is logged and not marked sent. Also the installer: not registered by a default install, registered once by `--only phone-bridge`, unchanged on a second run, removed by `--uninstall`. Not tested: a live herdr pane, a real dialog, a real Mattermost post.
+
 ## Remove it
 ```bash
 for a in ai-comms-manager claude-chief-of-staff-wake claude-chief-of-staff-phone-bridge; do
@@ -227,7 +245,7 @@ rm -f ~/.claude/state/state_ai_comms_manager_guard_nudged.json*
 rm -r ~/.claude/state/state_ai_comms_manager* ~/.claude/state/state_claude_chief_of_staff_* ~/.claude/state/state_usage_window_*
 rm -f ~/Library/Logs/knowledge-worker-stack/claude_chief_of_staff_*.log
 ```
-- Then take the Stop and PreToolUse hooks out of `~/.claude/settings.json` and the key out of herdr's config. `~/.claude/chief-of-staff.md` holds your preferences: keep or delete it. `~/.config/knowledge-worker-stack/priorities.json` is your Priorities list, which `install.sh --uninstall` also keeps: delete it by hand. The chief's note wake requests go with the comms manager's state.
+- Then take the Stop and PreToolUse hooks out of `~/.claude/settings.json` and the key out of herdr's config, and remove the [permission-dialog alarm](#permission-dialog-alarm) if you installed it. `~/.claude/chief-of-staff.md` holds your preferences: keep or delete it. `~/.config/knowledge-worker-stack/priorities.json` is your Priorities list, which `install.sh --uninstall` also keeps: delete it by hand. The chief's note wake requests go with the comms manager's state.
 
 ## Known limits
 - Nothing runs while the Mac sleeps. Each check looks at the current state, so the first run after waking catches up; a timer that came due fires late, once.
