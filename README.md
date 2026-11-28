@@ -16,7 +16,7 @@ Ignore it and it doesn't give up. It asks again, smaller each time, until one wo
 
 I run my life from my phone now. I barely open my laptop.
 
-Free and open source (MIT). For Claude Code on an Apple silicon Mac.
+Free and open source (MIT). For Claude Code on a Mac, tested on Apple silicon; the agent's browser can also run on a Linux machine.
 
 ## What it is
 Everything you need to run several Claude Code sessions on your Mac at once and let them do real work: drive a browser, use passwords without ever seeing them, hand long jobs on to fresh sessions, and wake up when a message they are waiting for arrives.
