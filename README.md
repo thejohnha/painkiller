@@ -2,13 +2,14 @@
 
 **Your inbox has homework. Your Mac already started it.**
 
-Painkiller is a chief of staff that lives on your Mac. It reads what reaches you (email, texts, the letters you scan), turns the asks into tasks, and puts a worker on each one. By the time you look, only your part is left: a yes, a send, a signature.
+Painkiller is a chief of staff that lives on your Mac. It reads what reaches you (email, texts, your calendar), turns the asks into tasks, and puts a worker on each one. By the time you look, only your part is left: a yes, a send, a signature.
 
 - **Money:** finds the refund hiding in an amended tax return, and leaves it ready to sign.
 - **Deadlines:** taps you on the day you planned to start, not the day it's due.
-- **Family:** books the vaccine slot and tells you when to leave.
+- **Family:** the school form, the pickup that moved, childcare for the trip. Sorted, with a nudge when it's time to leave.
 - **Errands:** the birthday gift, the warranty claim, the overnight train. It fills the cart and the forms, and buys only when you say yes.
-- **Paperwork:** the license renewal, assembled before it expires. You sign and mail.
+- **Customer service:** the support chat that hangs up the moment you look away. It sits there as long as it takes and gets you the answer.
+- **Red tape:** the license renewal, the agency that wants one more form, the office that never writes back. It tracks every step and drafts every follow-up; you sign and say send.
 - **Home tech:** the phone that stopped syncing, the inbox full of old login codes. Handled.
 
 Ignore it and it doesn't give up. It asks again, smaller each time, until one word from you moves it forward.
