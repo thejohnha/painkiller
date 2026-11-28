@@ -39,9 +39,13 @@ def jload(path):
 
 
 def config_dirs():
-    """Every Claude Code config dir: accounts.json's, else ~/.claude."""
-    dirs = [os.path.expanduser(v) for v in jload(ACCOUNTS).values() if isinstance(v, str)]
-    return dirs or [os.path.expanduser("~/.claude")]
+    """Every Claude Code config dir: ~/.claude, the default account whether or not accounts.json lists it,
+    plus each dir in accounts.json; a folder reached twice through a symlink counts once."""
+    out, seen = [], set()
+    for d in [os.path.expanduser("~/.claude")] + [os.path.expanduser(v) for v in jload(ACCOUNTS).values() if isinstance(v, str)]:
+        if os.path.realpath(d) not in seen:
+            seen.add(os.path.realpath(d)); out.append(d)
+    return out
 
 
 def transcript(uuid):

@@ -213,7 +213,7 @@ TAIL_BYTES = 4 << 20                  # a turn's end is near the end of the tran
 
 
 def projects_dirs():
-    """Every Claude Code projects folder: one per account in accounts.json, else ~/.claude/projects."""
+    """Every Claude Code projects folder: ~/.claude's, whether or not accounts.json lists it, plus one per account there."""
     if os.environ.get("WATCH_PROJECTS"):                 # testing: a fake projects folder
         return [os.path.expanduser(os.environ["WATCH_PROJECTS"])]
     try:
@@ -221,7 +221,11 @@ def projects_dirs():
         dirs = [os.path.expanduser(v) for v in accts.values() if isinstance(v, str)]
     except (OSError, ValueError, AttributeError):
         dirs = []
-    return [os.path.join(d, "projects") for d in dirs or [os.path.expanduser("~/.claude")]]
+    out, seen = [], set()
+    for d in [os.path.expanduser("~/.claude")] + dirs:
+        if os.path.realpath(d) not in seen:
+            seen.add(os.path.realpath(d)); out.append(os.path.join(d, "projects"))
+    return out
 
 
 def lineage_members(uuid):
