@@ -22,6 +22,8 @@ The check kinds behind ai_comms_manager.py (comms/README.md). One file so the ru
                                              it dry 30+ min before the reset, once per window: posts the user itself;
                                              fires to the owner at throttle, failover and a 5-hour pace of 2x. Arm it
                                              --every 10m --repeat
+  (also: ai_comms_manager_checks.py usage-room <account>   whether that account can take one more session; exit
+                                             0 room, 1 no room, 3 unmeasured. claude_restart_session.sh --account asks it)
   gmail_new <gmail search query>             a new Gmail message matching the query (gws from ../google/, read-only)
   outlook_new <address> [<words>]            a new Outlook inbox message (Microsoft Graph, read-only); with words, only
                                              those whose sender or subject contains all of them
@@ -341,20 +343,49 @@ def usage_clock(t):
     return time.strftime("%-I:%M %p", time.localtime(t))
 
 
+MOVE_FIVE_MAX = 60                    # % of a 5-hour window used past which no session moves onto that account
+MOVE_PER_HOUR = 4                     # moves onto one account per hour: a moved session's burn is not in the reading until it renders
+
+
+def usage_moves(acct, now, since=0):
+    """Sessions claude_restart_session.sh resumed onto acct in the last hour and after since, off its restarts log.
+    since is the start of acct's current 5-hour window: a move made before a reset burned the window that reset."""
+    n, since = 0, max(now - 3600, since)
+    try:
+        for line in open(os.path.join(USAGE_DIR, "state_claude_session_restarts.log")):
+            p = line.split()
+            if len(p) >= 6 and p[3] == "account=" + acct and p[-1] == "outcome=resumed":
+                n += time.mktime(time.strptime(p[0] + " " + p[1], "%Y-%m-%d %H:%M:%S")) > since
+    except (OSError, ValueError):
+        pass
+    return n
+
+
 def usage_room(acct, floor, now):
-    """Can acct take the load: (True/False, its figures), or (None, ...) before it has a reading. Both windows must
-    sit over floor% left. A stale reading only overstates what is left (usage grows until a reset), so low is proof."""
+    """Can acct take more sessions: (True/False, its figures), or (None, ...) before it has a reading. No room when
+    its week is at or under floor% left, its 5-hour window is over MOVE_FIVE_MAX% used or on pace to run dry before
+    its reset, or MOVE_PER_HOUR sessions already moved onto it this hour. A stale reading only overstates what is
+    left (usage grows until a reset), so a low one is proof; the move count covers what a reading cannot see yet."""
     try:
         u = json.load(open(os.path.join(USAGE_DIR, "state_usage_window_%s.json" % acct)))
     except (OSError, ValueError):
-        return None, "no reading yet"
-    five = 100 - float(u["five_used"]) if now < float(u.get("five_resets_at") or 0) else 100
-    wr = float(u.get("seven_resets_at") or 0)
+        u = None
+    fr = float(u.get("five_resets_at") or 0) if u else 0
+    moved = usage_moves(acct, now, (fr - 5 * 3600 if now < fr else fr) if fr else 0)
+    mv = ", %d session(s) moved onto it in the last hour" % moved if moved else ""
+    if u is None:
+        return (False if moved >= MOVE_PER_HOUR else None), "no reading yet" + mv
+    wr, ts = float(u.get("seven_resets_at") or 0), float(u.get("ts") or now)
+    used5 = float(u["five_used"]) if now < fr else 0
     week = 100 - float(u["seven_used"]) if u.get("seven_used") is not None and now < wr else 100
-    fr = float(u.get("five_resets_at") or 0)             # name the reset of each window that is low: that is when to retry
-    return min(five, week) > floor, "5-hour %d%% left%s, weekly %d%% left%s" % (
-        five, " (resets %s)" % usage_when(fr) if five <= floor and now < fr else "",
-        week, " (resets %s)" % usage_when(wr) if week <= floor and now < wr else "")
+    gone = 5 * 3600 - (fr - ts) if now < fr else 0             # how far into its window the reading was taken
+    dry = used5 <= MOVE_FIVE_MAX and gone >= 900 and used5 >= 10 and used5 / gone * 5 * 3600 >= 100
+    five_s = (" (resets %s)" % usage_when(fr) if used5 > MOVE_FIVE_MAX else       # name the reset to retry at
+              " (on pace to run dry before its %s reset)" % usage_clock(fr) if dry else "")
+    week_s = " (resets %s)" % usage_when(wr) if week <= floor and now < wr else ""
+    old = ", reading %d min old" % ((now - ts) // 60) if now - ts > USAGE_STALE else ""
+    return (not (five_s or week_s or moved >= MOVE_PER_HOUR),
+            "5-hour %d%% left%s, weekly %d%% left%s%s%s" % (100 - used5, five_s, week, week_s, mv, old))
 
 
 def usage_failover(acct, floor, now):
@@ -1144,6 +1175,10 @@ KINDS = {"mattermost_new": mattermost, "github_comments": github, "new_files": n
 def main():
     if sys.argv[1:2] == ["outlook-login"]:
         return outlook_login(sys.argv[2:])
+    if sys.argv[1:2] == ["usage-room"] and len(sys.argv) == 3:   # claude_restart_session.sh --account, before it moves a session
+        room, fig = usage_room(sys.argv[2], 15, time.time())
+        print("%s: %s" % ({True: "room", False: "no room", None: "unmeasured"}[room], fig))
+        return {True: 0, False: 1, None: 3}[room]
     if len(sys.argv) < 3 or sys.argv[2] not in ("--validate", "--run"):
         sys.stderr.write(__doc__); return 2
     kind, mode, args = sys.argv[1], sys.argv[2][2:], sys.argv[3:]

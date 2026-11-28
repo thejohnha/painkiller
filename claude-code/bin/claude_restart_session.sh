@@ -12,7 +12,12 @@
 #                     launches with that account's config dir and token. The switch changes WHO IS
 #                     BILLED; the transcript stays where it is.
 #
-#   claude_restart_session.sh [<uuid>] [--dangerously-skip-permissions] [--account NAME] [--model M] [--effort E] [--no-continue]
+#   claude_restart_session.sh [<uuid>] [--dangerously-skip-permissions] [--account NAME [--force]] [--model M] [--effort E] [--no-continue]
+#
+# --account first asks `ai_comms_manager_checks.py usage-room NAME` (comms/, when installed) whether that account
+# can take one more session: no room (5-hour window over 60% used or on pace to run dry, week at 15% left, or 4
+# sessions already moved onto it in the last hour of its current 5-hour window) refuses before anything is quit;
+# --force moves anyway. A session already on NAME is not checked; no reading yet moves with a warning.
 #
 # No uuid means THIS session ($CLAUDE_CODE_SESSION_ID) — the normal case: the session runs it on
 # itself, replies, goes idle, and comes back in the same tab a few seconds later with its whole
@@ -168,16 +173,17 @@ if [[ "$1" == --watch ]]; then
 fi
 
 # ------------------------------------------------------------------ the arming half
-u=""; model=""; effort=""; skip=""; acct=""; cont=yes; clear=""
+u=""; model=""; effort=""; skip=""; acct=""; cont=yes; clear=""; force=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dangerously-skip-permissions) skip=yes; shift;;
     --no-continue) cont=no; shift;;
     --clear-draft) clear=$2; shift 2;;                     # restart-in-skip-mode-on-skip.sh: its trigger word
     --account) acct=$2; shift 2;;
+    --force)   force=yes; shift;;
     --model)   model=$2; shift 2;;
     --effort)  effort=$2; shift 2;;
-    --*) echo "usage: ${0##*/} [<uuid>] [--dangerously-skip-permissions] [--account NAME] [--model M] [--effort E] [--no-continue]" >&2; exit 2;;
+    --*) echo "usage: ${0##*/} [<uuid>] [--dangerously-skip-permissions] [--account NAME [--force]] [--model M] [--effort E] [--no-continue]" >&2; exit 2;;
     *) u=$1; shift;;
   esac
 done
@@ -200,6 +206,20 @@ if [[ -n "$acct" ]]; then
     [[ -n "$dir" ]] || { echo "unknown account '$acct' — add it to ~/.config/knowledge-worker-stack/accounts.json" >&2; exit 2; }
     dir=${dir/#\~/$HOME}
     [[ -s "$dir/.oauth_token" ]] || { echo "$acct has no token ($dir/.oauth_token) — mint one with claude setup-token" >&2; exit 1; }
+  fi
+fi
+
+# Room on the target account, before anything is quit: moving many sessions onto a fresh-looking account at once
+# can run its 5-hour window dry, because each moved session's burn shows only after it renders.
+now_acct=$(jq -r --arg s "$u" '.[$s] // "default"' ~/.claude/state/state_claude_session_accounts.json 2>/dev/null || echo default)
+if [[ -n "$acct" && "$acct" != "$now_acct" ]] && command -v ai_comms_manager_checks.py >/dev/null 2>&1; then
+  room=$(ai_comms_manager_checks.py usage-room "$acct" 2>&1); rc=$?
+  if [[ $rc == 1 && -z "$force" ]]; then
+    echo "REFUSED, nothing quit: $acct has $room. Pass --force to move anyway." >&2; exit 1
+  elif [[ $rc == 1 ]]; then
+    echo "WARNING: moving onto $acct with $room (--force)" >&2
+  elif [[ $rc != 0 ]]; then
+    echo "WARNING: $acct room not checked ($room); moving anyway" >&2
   fi
 fi
 
