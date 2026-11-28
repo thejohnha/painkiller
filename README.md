@@ -1,14 +1,21 @@
 # Painkiller
 
-**What if the work was already done by the time you picked up your phone?**
+**Your inbox has homework. Your Mac already started it.**
 
-Buying something online: make an account, invent a password, type your shipping address, your billing address, your card number. Ugh. Finding a meeting time: five emails. The renewal you forgot, the form due Friday, the letter you haven't opened.
+Painkiller is a chief of staff that lives on your Mac. It reads what reaches you (email, texts, the letters you scan), turns the asks into tasks, and puts a worker on each one. By the time you look, only your part is left: a yes, a send, a signature.
 
-Painkiller takes that pain away. A chief of staff watches everything that reaches you (email, texts, your calendar) and starts the work the moment it lands. It fills in the forms, finds the time, drafts the reply. Want something? It finds it, fills in the checkout, and buys it when you say yes from your phone. When you look, only your part is left: a yes, a send, a signature.
+- **Money:** finds the refund hiding in an amended tax return, and leaves it ready to sign.
+- **Deadlines:** taps you on the day you planned to start, not the day it's due.
+- **Family:** books the vaccine slot and tells you when to leave.
+- **Errands:** the birthday gift, the warranty claim, the overnight train. It fills the cart and the forms, and buys only when you say yes.
+- **Paperwork:** the license renewal, assembled before it expires. You sign and mail.
+- **Home tech:** the phone that stopped syncing, the inbox full of old login codes. Handled.
 
 Ignore it and it doesn't give up. It asks again, smaller each time, until one word from you moves it forward.
 
 I run my life from my phone now. I barely open my laptop.
+
+Free and open source (MIT). For Claude Code on an Apple silicon Mac.
 
 ## What it is
 Everything you need to run several Claude Code sessions on your Mac at once and let them do real work: drive a browser, use passwords without ever seeing them, hand long jobs on to fresh sessions, and wake up when a message they are waiting for arrives.
