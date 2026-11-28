@@ -82,7 +82,7 @@ Send that message exactly as written, without the usual `From session …:` open
 ```bash
 ai_comms_manager.py add router --owner <id> --what "Asks no session owns, and every deadline" \
   --then "Hand each one to its owning session, or start one for a new matter, and give it a Priorities row" \
-  --every 5m --repeat --max-per-day 12 --until never -- router gmail imessage
+  --every 5m --repeat --until never -- router gmail imessage
 ```
 
 ## 7. Hand over

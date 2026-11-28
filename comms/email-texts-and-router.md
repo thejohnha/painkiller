@@ -90,7 +90,7 @@ One watcher that reads every new email and text from the sources you name, once,
 CHIEF=$(claude_chief_of_staff_wake.sh --find)          # the live chief's session id
 ai_comms_manager.py add router --owner "$CHIEF" --what "Asks no session owns, and every deadline" \
   --then "Hand each one to its owning session, or start one for a new matter, and give it a Priorities row" \
-  --every 5m --repeat --max-per-day 12 --until never -- router gmail outlook:you@company.com imessage
+  --every 5m --repeat --until never -- router gmail outlook:you@company.com imessage
 ```
 - Sources: `gmail`, `outlook:<address>` (one per signed-in address), `imessage`. Name only those you set up.
 - **Dry run, the only mode built:** a message the model places with a watcher is only logged; that watcher still delivers it. The router's own message goes to the chief alone. Read `~/.claude/state/state_ai_comms_manager_router.jsonl` (one line per message: where it would go, ask, summary, obligation, why) to see whether its sorting matches yours.

@@ -23,7 +23,7 @@ Kinds: mattermost_new <channel|@user> [<from user>] · github_comments <owner/re
        timer   (no arguments; fires on its own schedule)
 <name> is <sid8>-<description>; any unique suffix of it works.
 """
-import argparse, fcntl, glob, hashlib, json, os, re, secrets, shutil, subprocess, sys, tempfile, time
+import argparse, calendar, fcntl, glob, hashlib, json, os, re, secrets, shutil, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 
 BIN = os.path.dirname(os.path.realpath(__file__))
@@ -54,6 +54,8 @@ RESUME_MODE = "default" if RESUME_MODE == "bypassPermissions" else RESUME_MODE
 KINDS = ("mattermost_new", "github_comments", "new_files", "gmail_new", "outlook_new", "imessage_new", "router",
          "session_reply", "usage_window", "timer")
 UNSCREENED = ("session_reply", "usage_window")   # a reply one of your own sessions wrote, or this Mac's own usage figures
+OWN_LOOPS = ("timer", "session_reply", "usage_window")   # this system's own loops: 3 wakes a day unless --max-per-day says otherwise
+PEOPLE_CAP = int(os.environ.get("WATCH_PEOPLE_CAP", 50))   # what people send wakes at least this often a day; a hold tells the user at once
 
 CHECK_TIMEOUT = 180                      # the router reads mail and makes one model call within it
 TELL_TIMEOUT_MS = 240000
@@ -315,11 +317,13 @@ def cmd_add(a):
                   % human(every))
     else:
         print("armed %s — %s; checks %s. What is there now never fires; only what is new." % (name, a.what, cadence(reg)))
+    if a.max_per_day and kind not in OWN_LOOPS and a.max_per_day < PEOPLE_CAP:
+        print("note: a %s watcher wakes up to %d times a day; --max-per-day only raises that" % (kind, PEOPLE_CAP))
     if kind == "timer" and a.repeat and every:
         per_day = -(-window_secs(window) // every)
-        if per_day > a.max_per_day:
+        if per_day > cap(reg):
             print("note: this fires up to %d times a day but --max-per-day is %d; the rest wait for the next day"
-                  % (per_day, a.max_per_day))
+                  % (per_day, cap(reg)))
 
 
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")         # index = time.localtime().tm_wday
@@ -613,14 +617,40 @@ def screen_event(name, r, st, n):
            "To drop it, do nothing.\n" % (name, r["what"], title_of(r["owner"]), e["file"], name, n))
 
 
-def in_user_records(uuid, needle):
+def in_user_records(uuid, needle, since=0):
+    """True when a prompt carrying the header line `needle` reached the transcript at or after `since`.
+    A re-added watcher numbers from 1 again, and "event 1" is the start of "event 15", so the header must end
+    its line and the record must postdate the event, or an older delivery would settle a new one."""
     path = finder.transcript(uuid)
     if not os.path.isfile(path):
         return False
     with open(path, errors="replace") as fh:
         for line in fh:
-            if needle in line and '"type":"user"' in line.replace(" ", ""):
-                return True
+            if needle not in line:
+                continue
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            # a message sent mid-turn is stored only as a queued_command attachment, never a user record
+            if rec.get("type") == "user":
+                c = (rec.get("message") or {}).get("content")
+                text = c if isinstance(c, str) else "".join(b.get("text", "") for b in c or [] if isinstance(b, dict))
+            elif rec.get("type") == "attachment" and (rec.get("attachment") or {}).get("type") == "queued_command":
+                text = rec["attachment"].get("prompt")
+            else:
+                continue
+            if not isinstance(text, str) or needle + "\n" not in text:
+                continue
+            ts = rec.get("timestamp")
+            if ts:                                # no timestamp: judge by the text alone
+                try:
+                    when = calendar.timegm(time.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S"))   # Claude Code writes UTC, "...Z"
+                except ValueError:
+                    when = None
+                if when is not None and when < since:
+                    continue
+            return True
     return False
 
 
@@ -636,7 +666,7 @@ def tend(name, r, st, now, launches):
     """Move this watcher's open events along. Returns True when one is still open."""
     open_left = False
     for n, e in sorted(st.get("events", {}).items(), key=lambda kv: int(kv[0])):
-        if e["status"] == "capped" and delivered_today(st, now) < r.get("max_per_day", 3):
+        if e["status"] == "capped" and delivered_today(st, now) < cap(r):
             e.update(status="new", updated=now)
             log("released %s #%s: under the cap again" % (name, n))
         if e["status"] == "new":
@@ -644,7 +674,7 @@ def tend(name, r, st, now, launches):
         if e["status"] == "inflight" and not pid_alive(e.get("pid")):
             e["status"], e["detail"] = "unconfirmed", "delivery process ended without recording a result"
         if e["status"] == "unconfirmed":
-            if e.get("target") and in_user_records(e["target"], header(name, n)):
+            if e.get("target") and in_user_records(e["target"], header(name, n), e.get("created", 0) - 60):
                 e.update(status="delivered", updated=now)
                 log("settled %s #%s: found in %s" % (name, n, e["target"][:8]))
             elif now - e.get("updated", now) > UNCONFIRMED_RESEND_AFTER:
@@ -680,6 +710,30 @@ def delivered_today(st, now):
     return sum(1 for e in st.get("events", {}).values() if e["status"] == "delivered" and now - e["created"] < 86400)
 
 
+def cap(r):
+    """Wakes a day for a repeating watcher: 3 for this system's own loops unless set, at least PEOPLE_CAP for what
+    people send (a loop at one a minute still stops within the hour)."""
+    n = r.get("max_per_day") or 0
+    return (n or 3) if r["kind"] in OWN_LOOPS else max(n, PEOPLE_CAP)
+
+
+def hold_notice(name, r, st, n, out, now):
+    """A held message is never silent: the user hears at once which watcher held whose message, and until when.
+    Once per sender per waiting event, so a flood from one chat is one notice."""
+    m = re.search(r"^Source: (.+)$", out or "", re.M)
+    who = (m.group(1) if m else next((l for l in (out or "").splitlines() if l.strip()), " ".join(r.get("args") or [])))
+    who = " ".join(who.split())[:100]
+    told = st["events"][n].setdefault("hold_told", [])
+    if who in told:
+        return
+    told.append(who)
+    first = min([e["created"] for e in st["events"].values() if e["status"] == "delivered" and now - e["created"] < 86400] or [now])
+    notify("Comms manager: a watcher held a message (%s)" % name,
+           "Watcher %s (%s) reached its cap of %d wakes in 24 h, so a message (%s) waits until %s.\n"
+           % (name, r["what"], cap(r), who, time.strftime("%a %H:%M", time.localtime(first + 86400))))
+    log("told the user %s #%s is held (%s)" % (name, n, who))
+
+
 def cmd_run(_a):
     os.makedirs(WDIR, exist_ok=True)
     with Lock("run", block=False) as got:
@@ -709,7 +763,7 @@ def cmd_run(_a):
                 jsave(state_path(name), st)
             if pending and not r.get("repeat"):
                 continue                                  # a one-shot that fired checks nothing more
-            if r.get("repeat") and r["kind"] == "timer" and delivered_today(st, now) >= r.get("max_per_day", 3):
+            if r.get("repeat") and r["kind"] == "timer" and delivered_today(st, now) >= cap(r):
                 continue                                  # a capped watcher of any other kind keeps checking
             if not due(r, st, now):
                 continue
@@ -735,12 +789,13 @@ def cmd_run(_a):
                 if rc in (0, 1):
                     st.pop("err_since", None); st.pop("err_mailed", None); st.pop("last_error", None)
                     if rc == 0:
-                        capped = r.get("repeat") and delivered_today(st, now) >= r.get("max_per_day", 3)
+                        capped = r.get("repeat") and delivered_today(st, now) >= cap(r)
                         held = [k for k, e in st.get("events", {}).items() if e["status"] == "capped"]
                         if capped and held and r["kind"] != "timer":
                             with open(st["events"][held[0]]["file"], "a") as fh:
                                 fh.write("\n\n--- found by a later check, %s ---\n\n%s" % (time.strftime("%H:%M"), out))
                             log("capped %s #%s: added a later check's finds" % (name, held[0]))
+                            hold_notice(name, r, st, held[0], out, now)
                         else:
                             n = new_event(name, r, st, out if r["kind"] != "timer" else None)
                             if capped and r["kind"] != "timer":
@@ -748,7 +803,8 @@ def cmd_run(_a):
                                 first = min(e["created"] for e in st["events"].values() if e["status"] == "delivered"
                                             and now - e["created"] < 86400)
                                 log("capped %s #%s: %d wakes in 24h reached; new finds collect here until %s"
-                                    % (name, n, r.get("max_per_day", 3), time.strftime("%H:%M", time.localtime(first + 86400))))
+                                    % (name, n, cap(r), time.strftime("%H:%M", time.localtime(first + 86400))))
+                                hold_notice(name, r, st, n, out, now)
                         tend(name, r, st, now, launches)
                 else:
                     st["last_error"] = err[-300:] or "exit %d" % rc
@@ -948,7 +1004,7 @@ def main():
     s.add_argument("--business-hours", action="store_true")
     s.add_argument("--until", required=True)
     s.add_argument("--repeat", action="store_true")
-    s.add_argument("--max-per-day", type=int, default=3)
+    s.add_argument("--max-per-day", type=int)
     s.add_argument("--owner")
     sub.add_parser("list")
     sub.add_parser("test").add_argument("name")
