@@ -151,6 +151,7 @@ browse native-browser-prompts-view   # {"prompts":[],"a11y":true}: a11y:false me
 browse list-tabs
 ```
 - `a11y:false`: Chrome started before its session bus existed. Check `Linger=yes` (step 4), then `systemctl restart agent-browser`.
+- Not tested in this copy: the Chrome 157 fix that lists each saved row in the saved-password chooser once instead of twice, so `native-browser-prompts-choose` can pick it.
 - In the VNC viewer, `chrome://sandbox` reads the namespace sandbox as on, and `chrome://policy` lists every key with no error.
 - Reboot the machine: everything comes back, tabs included, with no hand step.
 
